@@ -4203,6 +4203,27 @@ static void sc_restore(struct bt_conn *conn)
 	}
 }
 
+static void sc_indicate_unaware(struct bt_conn *conn)
+{
+	static struct bt_gatt_indicate_params params[CONFIG_BT_MAX_CONN];
+	static const uint16_t full_range[2] = {
+		sys_cpu_to_le16(0x0001), sys_cpu_to_le16(0xffff)
+	};
+	struct bt_gatt_indicate_params *param = &params[bt_conn_index(conn)];
+	int err;
+
+	param->attr = &_1_gatt_svc.attrs[2];
+	/* The stored range is within this one, so it's done as well */
+	param->func = sc_restore_rsp;
+	param->data = full_range;
+	param->len = sizeof(full_range);
+
+	err = bt_gatt_indicate(conn, param);
+	if (err) {
+		LOG_DBG("not sent (err %d)", err);
+	}
+}
+
 struct conn_data {
 	struct bt_conn *conn;
 	bt_security_t sec;
@@ -7487,9 +7508,12 @@ void bt_gatt_encrypt_change(struct bt_conn *conn)
 
 	if (!bt_gatt_change_aware(conn, false)) {
 		/* Send a Service Changed indication if the current peer is
-		 * marked as change-unaware.
+		 * marked as change-unaware. Only to that one: macOS loses the
+		 * Service Changed characteristic itself when it gets the full
+		 * range later than right after connecting, and then ignores
+		 * all following indications.
 		 */
-		sc_indicate(0x0001, 0xffff);
+		sc_indicate_unaware(conn);
 	}
 }
 
